@@ -11,6 +11,7 @@ from __future__ import print_function
 from __future__ import absolute_import
 import os
 from pathlib import Path
+from pycropml.nameconvention import signature2, signature2_from_name
 import numpy
 from pycropml.composition import model_parser
 
@@ -59,13 +60,13 @@ class Model2Package(object):
             rel_dir_src = Path(os.path.relpath(src_cpp, test_cpp))
 
         dir_compo = next(dir_crop2ml.glob("composition*.xml"))
-        name_mc = model_parser(dir_compo)[0].name
+        name_mc = signature2_from_name(model_parser(dir_compo)[0].name)
 
         self.import_test += f'#include "{os.path.join(rel_dir_src, name_mc)}State.cpp"\n'
         self.import_test += f'#include "{os.path.join(rel_dir_src, name_mc)}Rate.cpp"\n'
         self.import_test += f'#include "{os.path.join(rel_dir_src, name_mc)}Auxiliary.cpp"\n'
         self.import_test += f'#include "{os.path.join(rel_dir_src, name_mc)}Exogenous.cpp"\n'
-        self.import_test += f'#include "{os.path.join(rel_dir_src, m.name)}.cpp"\n'
+        self.import_test += f'#include "{os.path.join(rel_dir_src, signature2(m))}.cpp"\n'
 
         return self.import_test
 
@@ -78,7 +79,7 @@ class Model2Package(object):
         num = 0
         dir_crop2ml = Path(m.path) / "crop2ml"
         dir_compo = next(dir_crop2ml.glob("composition*.xml"))
-        name_mc = model_parser(dir_compo)[0].name
+        name_mc = signature2_from_name(model_parser(dir_compo)[0].name)
         psets = m.parametersets
 
         def categ(k, inout):
@@ -109,7 +110,7 @@ class Model2Package(object):
         self.code_test += 2 * tab + f"{name_mc.capitalize()}Rate r;\n"
         self.code_test += 2 * tab + f"{name_mc.capitalize()}Auxiliary a;\n"
         self.code_test += 2 * tab + f"{name_mc.capitalize()}Exogenous ex;\n"
-        self.code_test += 2 * tab + f"{m.name.capitalize()} mod;\n"
+        self.code_test += 2 * tab + f"{signature2(m)} mod;\n"
 
         for inp in inputs:
             sig += tab + self.DATATYPE[inp.datatype] + " " + inp.name + ";\n"
