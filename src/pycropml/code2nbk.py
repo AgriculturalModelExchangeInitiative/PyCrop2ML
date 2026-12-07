@@ -54,7 +54,7 @@ class Model2Nb(object):
                 #fileVar = Path(os.path.join(tg_rep, "%s%s.%s" % (mc_name.capitalize() if language=="java" else mc_name, v, language)))
                 with fileVar.open("r") as var_file:
                     fi = var_file.read()
-                namev = "%s%s" % (mc_name.capitalize(), v)
+                namev = "%s%s" % (mc_name if language == "cs" else mc_name.capitalize(), v)
 
                 text = u"""\
 ### Domain Class %s""" % namev
