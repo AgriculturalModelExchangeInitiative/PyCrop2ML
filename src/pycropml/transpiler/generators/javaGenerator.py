@@ -539,7 +539,8 @@ class JavaGenerator(CodeGenerator,JavaRules):
                 if node.return_type[0]=="tuple":
                     self.extfuncs.append(node)
                     self.extfunc = node
-                    self.write(f"public {node.name} Calculate_{node.name} (")     
+                    # static, like every other auxiliary (see simplaceGenerator).
+                    self.write(f"public static {node.name} Calculate_{node.name} (")
                 else:
                     self.write("public static ")
                     self.visit_decl(node.return_type) if node.return_type else self.write("void")

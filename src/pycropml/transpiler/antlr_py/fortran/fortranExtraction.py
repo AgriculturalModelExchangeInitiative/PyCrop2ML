@@ -92,9 +92,19 @@ class FortranExtraction(MetaExtraction):
         
     def externFunction(self, algo): 
         self.getTypeNode(algo, "call_stmt")
-        custom_call = self.getTree
+        call_stmt = self.getTree
         
-        methNames = set({c.name for c in custom_call}) if custom_call else set()
+        methNames = set({c.name for c in call_stmt}) if call_stmt else set()
+
+        # A user function used inside an expression (y = tvar(x)) is not a
+        # call statement: it is a custom_call node carrying the callee in
+        # `function`. Those with a namespace come from an imported library
+        # and are not part of the component.
+        self.getTypeNode(algo, "custom_call")
+        custom_call = self.getTree
+        if custom_call:
+            methNames |= {c.function for c in custom_call
+                          if "function" in dir(c) and "namespace" not in dir(c)}
         return methNames
 
     def notRequiredFunc(self, tree):

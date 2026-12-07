@@ -126,7 +126,14 @@ def max_expander(type, message, args):
         return {'type': 'standard_call', 'namespace': 'system', 'function': 'max', 'args': args[0], 'pseudo_type':pseudo}
   
 def abs_expander(type, message, args):
-    return {'type': 'standard_call', 'namespace': 'system', 'function': 'abs', 'args': args, 'pseudo_type': args[0]["pseudo_type"]}
+    # args is the call's argument groups, as for min/max/len: args[0] is the
+    # list of actual arguments.  abs takes exactly one, a scalar.
+    actual = args[0]
+    pseudo_type = actual[0]["pseudo_type"]
+    if isinstance(pseudo_type, list):
+        pseudo_type = pseudo_type[0]
+    return {'type': 'standard_call', 'namespace': 'system', 'function': 'abs',
+            'args': actual, 'pseudo_type': pseudo_type}
 
 def datetime_expander(type, message, args):
     if len(args)==3:
@@ -241,6 +248,11 @@ FUNCTION_API = {
         'nint':      StandardMethodCall('float', 'int', expander=int_expander),
         'index':      StandardMethodCall('str', 'index', expander=str_index_expander),
         'float':    StandardMethodCall('int', 'float', expander=float_expander),
+        # Fortran spells the float cast REAL/DBLE/SNGL; CyML spells it float().
+        # Without these, `cyml -c` hands REAL(...) back as an unknown function.
+        'real':     StandardMethodCall('int', 'float', expander=float_expander),
+        'dble':     StandardMethodCall('int', 'float', expander=float_expander),
+        'sngl':     StandardMethodCall('int', 'float', expander=float_expander),
         'pow':      StandardCall('global', 'pow', expander = pow_expander), 
         'alog': StandardCall('math', 'ln'),
         'log':{

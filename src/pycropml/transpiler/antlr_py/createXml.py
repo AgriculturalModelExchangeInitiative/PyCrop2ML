@@ -38,22 +38,38 @@ class Pl2Crop2ml:
             ns.ExtendedDescription(doc.ExtendedDescription), 
             ns.ShortDescription(doc.ShortDescription if "ShortDescription" in dir(doc) else "")
             )
+        if "Abstract" in dir(doc) and doc.Abstract:
+            desc.append(ns.Abstract(doc.Abstract))
+        def _rng(io):
+            """`min` and `max` are #IMPLIED in ModelUnit.dtd: a BOOLEAN input
+            has no bounds, and max="None" would make the attribute lie."""
+            r = {}
+            for k in ("min", "max"):
+                v = getattr(io, k, None) if k in dir(io) else None
+                if v is not None and str(v) != "None":
+                    r[k] = str(v)
+            return r
+
+        def _uri(io):
+            """`uri` is optional in the DTD: pass it on only when given."""
+            return {"uri": io.uri} if "uri" in dir(io) and io.uri else {}
+
         inputs = ns.Inputs()
         outputs = ns.Outputs()
         for inp in md.inputs:
             if "variablecategory" in dir(inp):
                 if inp.datatype.endswith("ARRAY"):
-                    inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, variablecategory=inp.variablecategory,  datatype=inp.datatype, len=inp.len, max=inp.max, min = inp.min, default=inp.default, unit=inp.unit))
-                else: inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, variablecategory=inp.variablecategory,  datatype=inp.datatype, max=inp.max, min = inp.min, default=inp.default, unit=inp.unit))
+                    inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, variablecategory=inp.variablecategory,  datatype=inp.datatype, len=inp.len, **_rng(inp), default=inp.default, unit=inp.unit, **_uri(inp)))
+                else: inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, variablecategory=inp.variablecategory,  datatype=inp.datatype, **_rng(inp), default=inp.default, unit=inp.unit, **_uri(inp)))
             else: 
                 if inp.datatype.endswith("ARRAY"):
-                    inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, parametercategory=inp.parametercategory, datatype=inp.datatype, len=inp.len, max=inp.max, min = inp.min, default=inp.default, unit=inp.unit))  
-                else: inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, parametercategory=inp.parametercategory, datatype=inp.datatype, max=inp.max, min = inp.min, default=inp.default, unit=inp.unit))
+                    inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, parametercategory=inp.parametercategory, datatype=inp.datatype, len=inp.len, **_rng(inp), default=inp.default, unit=inp.unit, **_uri(inp)))  
+                else: inputs.append(ns.Input(name=inp.name, description=inp.description, inputtype=inp.inputtype, parametercategory=inp.parametercategory, datatype=inp.datatype, **_rng(inp), default=inp.default, unit=inp.unit, **_uri(inp)))
         
         for inp in md.outputs:
             if inp.datatype.endswith("ARRAY"):
-                outputs.append(ns.Output(name=inp.name, description=inp.description, datatype=inp.datatype, variablecategory=inp.variablecategory, len=inp.len, max=inp.max, min = inp.min, unit=inp.unit))   
-            else: outputs.append(ns.Output(name=inp.name, description=inp.description, datatype=inp.datatype, variablecategory=inp.variablecategory, max=inp.max, min = inp.min, unit=inp.unit))
+                outputs.append(ns.Output(name=inp.name, description=inp.description, datatype=inp.datatype, variablecategory=inp.variablecategory, len=inp.len, **_rng(inp), unit=inp.unit, **_uri(inp)))   
+            else: outputs.append(ns.Output(name=inp.name, description=inp.description, datatype=inp.datatype, variablecategory=inp.variablecategory, **_rng(inp), unit=inp.unit, **_uri(inp)))
         algo =ns.Algorithm(language = "cyml", platform ="", filename="algo/pyx/%s.pyx"%md.name)
         xml.append(desc)
         xml.append(inputs)
@@ -127,6 +143,8 @@ class Pl2Crop2ml:
             ns.ExtendedDescription(doc.ExtendedDescription),
             ns.ShortDescription(doc.ShortDescription if "ShortDescription" in dir(doc) else "")
             )
+        if "Abstract" in dir(doc) and doc.Abstract:
+            desc.append(ns.Abstract(doc.Abstract))
 
         xml.append(desc)
 
@@ -190,6 +208,9 @@ def generate_compositefile(package, mc, package_name):
         #xml_file.write(g)
 
 def create_repo(package):
+    package_rep = Path(package)
+    if not package_rep.is_dir():
+        package_rep.mkdir(parents=True)
     crop2ml_rep = Path(os.path.join(package, 'crop2ml'))
     if not crop2ml_rep.is_dir():
         crop2ml_rep.mkdir()
