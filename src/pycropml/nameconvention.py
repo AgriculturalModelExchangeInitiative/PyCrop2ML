@@ -48,6 +48,18 @@ def signature(model, format):
     else:
         return signature2(model)
 
+def component_name(name, format):
+    """Name of a model composition's component for *format*.
+
+    The per-language choice belongs here, next to signature(), and not at the
+    call site: the conversion pipeline is language independent and addresses
+    targets through the TargetPlatform descriptor.
+    """
+    if format == "cs":
+        return csharp_type_name(name)
+    return signature2_from_name(name)
+
+
 def csharp_type_name(name):
     """PascalCase for C# types; preserve the casing inside existing words."""
     import re

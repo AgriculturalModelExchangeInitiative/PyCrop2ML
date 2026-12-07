@@ -33,7 +33,7 @@ class Cpp2Generator(CodeGenerator, CppRules):
         self.initialValue = []
         self.z = middleware(self.tree)
         self.z.transform(self.tree)
-        self.name = name
+        self.name = signature2_from_name(name) if name else name
         self.cpp_unique_functions = set()
         self.cpp_struct_names = {"s": "s", "s1": "s1", "r": "r", "a": "a", "ex": "ex"}
         if self.model:
@@ -295,10 +295,10 @@ class Cpp2Generator(CodeGenerator, CppRules):
         elif "function" in dir(node.value) and node.value.function.split('_')[0] == "model":
             name = node.value.function.split('model_')[1]
             for m in self.model.model:
-                if name == signature2(m):
+                if signature2_from_name(name).lower() == signature2(m).lower():
                     name = signature2(m)
                     break
-            self.write(f"_{name}.Calculate_Model(s, s1, r, a);")
+            self.write(f"_{name}.Calculate_Model(s, s1, r, a, ex);")
             self.newline(node)
         
         elif node.target.type=="sliceindex" and node.target.message=="sliceindex" \
@@ -976,7 +976,7 @@ class Cpp2Generator(CodeGenerator, CppRules):
 
     def visit_module(self, node):
         # if self.model:
-        #    self.write(f'#ifndef _{self.model.name.upper()}_\n')
+        #    self.write(f'#ifndef _{signature2(self.model).upper()}_\n')
 
         self.write('#define _USE_MATH_DEFINES\n'
                    '#include <cmath>\n'
@@ -990,12 +990,16 @@ class Cpp2Generator(CodeGenerator, CppRules):
                    '#include <set>\n'
                    '#include <tuple>\n')
         if self.model:
-            self.write(f'#include "{self.model.name}.h"\n')
-            self.write(f"using namespace {Path(self.model.path).name.replace('-', '_')};")
+            self.write(f'#include "{signature2(self.model)}.h"\n')
+        namespace = Path(self.model.path).name.replace('-', '_') if self.model else None
+        if namespace:
+            self.write(f"namespace {namespace} {{\n")
 
         # self.write("using namespace std;\n")
         self.visit(node.body)
         self.newline(node)
+        if namespace:
+            self.write("}\n")
         # self.write('#endif')
 
     def visit_function_definition(self, node):
@@ -1004,7 +1008,7 @@ class Cpp2Generator(CodeGenerator, CppRules):
         # print(self.funcname)
         z = self.add_features(node)
         if not node.name.startswith("model_") and not node.name.startswith("init_"):
-            func_name = f"{self.model.name}::{node.name}" if self.model else f"{node.name}"
+            func_name = f"{signature2(self.model)}::{node.name}" if self.model else f"{node.name}"
             func_signature = (func_name,
                               tuple(
                                   map(lambda t: tuple(t) if isinstance(t, list) else t, node.return_type) if isinstance(
@@ -1031,12 +1035,12 @@ class Cpp2Generator(CodeGenerator, CppRules):
             self.newline(node)
         else:
             if not node.name.startswith("init_"):
-                self.write(f"{self.model.name}::{self.model.name}() {{}}")
+                self.write(f"{signature2(self.model)}::{signature2(self.model)}() {{}}")
             self.newline(node)
             if self.node_param and not node.name.startswith("init_"):
-                self.getter(self.model.name, self.node_param)
+                self.getter(signature2(self.model), self.node_param)
                 self.newline(1)
-                self.setter(self.model.name, self.node_param)
+                self.setter(signature2(self.model), self.node_param)
                 self.newline(1)
             param_names = list(map(lambda x: x.name, self.params))
             unique_code_struct_names = False
@@ -1047,9 +1051,9 @@ class Cpp2Generator(CodeGenerator, CppRules):
                         self.cpp_struct_names[sn] = f"{code_sn}_"
                         unique_code_struct_names = False
             if node.name.startswith("init_"):
-                self.write(f"void {self.model.name}::Init(")
+                self.write(f"void {signature2(self.model)}::Init(")
             else:
-                self.write(f"void {self.model.name}::Calculate_Model(")
+                self.write(f"void {signature2(self.model)}::Calculate_Model(")
             self.write(
                 f"{self.name}State &{self.cpp_struct_names['s']}, {self.name}State &{self.cpp_struct_names['s1']}, "
                 f"{self.name}Rate &{self.cpp_struct_names['r']}, {self.name}Auxiliary &{self.cpp_struct_names['a']}, "
@@ -1828,7 +1832,7 @@ class Cpp2Trans(Cpp2Generator):
     def instance_models(self):
         self.newline(extra=1)
         for m in self.models[0].model:
-            name = m.name
+            name = signature2(m)
             self.write(f"{name} _{signature2(m)};")
             # self.write(f"{name} _{name};")
             self.newline(1)
@@ -1986,19 +1990,19 @@ def header_mu_cpp(models, rep, name):
 ''']
         generator.model_to_node()
         param = generator.node_param
-        generator.generate_hpp(param, f"{m.name}", mc=models[0].name, h=h, init=len(m.initialization) > 0,
+        generator.generate_hpp(param, f"{signature2(m)}", mc=signature2(models[0]), h=h, init=len(m.initialization) > 0,
                                ns=rep.name)
         z = ''.join(generator.result)
-        filename = Path(rep) / f"{m.name}.h"
+        filename = Path(rep) / f"{signature2(m)}.h"
         with filename.open("wb") as tg_file:
             tg_file.write(z.encode('utf-8'))
 
 
 def header_composite(models, rep, name):
     """ Header file of model composite"""
-    mc = models[0].name
+    mc = signature2(models[0])
     h = []
-    models_incl = [f'#include "{m.name}.h"' for m in models[0].model]
+    models_incl = [f'#include "{signature2(m)}.h"' for m in models[0].model]
     # domclass_inc = ['#include "%sState.h"'%name,'#include "%sRate.h"'%name,'#include "%sAuxiliary.h"'%name]
     includes = '\n'.join(models_incl)
     generator = Cpp2Trans(models)
@@ -2019,7 +2023,7 @@ class Cpp2Compo(Cpp2Trans):
         Cpp2Trans.__init__(self, [modelt])
         self.modelt = modelt
         self.tree = tree
-        self.name = modelt.name
+        self.name = signature2(modelt)
         self.init = False
         self.write(f'#include "{self.name}Component.h"\n')
         self.write(f"using namespace {modelt.path.name.replace('-', '_')};\n")
@@ -2068,7 +2072,7 @@ class Cpp2Compo(Cpp2Trans):
         if node.name.startswith("init_"):
             self.write("")
         else:
-            self.write(self.constructor % (f"{self.modelt.name}Component", f"{self.modelt.name}Component"))
+            self.write(self.constructor % (f"{signature2(self.modelt)}Component", f"{signature2(self.modelt)}Component"))
         self.newline(extra=1)
 
         n = self.name
@@ -2095,7 +2099,7 @@ class Cpp2Compo(Cpp2Trans):
         # self.indentation -= 1
         self.write('}')
         self.newline(node)
-        typ = self.modelt.name + "Component"
+        typ = signature2(self.modelt) + "Component"
         if node.name.startswith("init_"):
             self.write("")  # copy constructor
         else:
@@ -2275,7 +2279,7 @@ class Cpp2Compo(Cpp2Trans):
         pass
 
     def wrapper(self):
-        self.write(f"class {self.modelt.name}Wrapper")
+        self.write(f"class {signature2(self.modelt)}Wrapper")
         self.newline(1)
         self.write("{")
         self.newline(1)
@@ -2300,7 +2304,7 @@ class Cpp2Compo(Cpp2Trans):
         self.newline(extra=1)
 
     def private_wrap(self):
-        name = self.modelt.name
+        name = signature2(self.modelt)
         self.write(f"private {name}State s;")
         self.newline(1)
         self.write(f"private {name}Rate r;")
@@ -2313,7 +2317,7 @@ class Cpp2Compo(Cpp2Trans):
         self.newline(extra=1)
 
     def constr_wrap(self):
-        name = self.modelt.name
+        name = signature2(self.modelt)
         self.write(f"public {name}Wrapper()")
         self.newline(1)
         self.write("{")
@@ -2344,7 +2348,7 @@ class Cpp2Compo(Cpp2Trans):
                 tabout.append(node.name)
 
     def copyconstructor_wrap(self):
-        n = self.modelt.name
+        n = signature2(self.modelt)
         self.write(f"public {n}Wrapper({n}Wrapper toCopy, bool copyAll) : this()")
         self.newline(1)
         self.write("{")
@@ -2378,7 +2382,7 @@ class Cpp2Compo(Cpp2Trans):
         self.write("{")
         self.newline(1)
         self.indentation += 1
-        self.write(f"{self.modelt.name.lower()}Component.Init(s, r, a);")
+        self.write(f"{signature2(self.modelt).lower()}Component.Init(s, r, a);")
         self.newline(1)
         self.write("loadParameters();")
         self.newline(1)
@@ -2394,14 +2398,14 @@ class Cpp2Compo(Cpp2Trans):
         tab = []
         for node in self.modparam:
             if node.name not in tab:
-                self.write(f"{self.model.name.lower()}Component.{node.name} = {node.name};")
+                self.write(f"{signature2(self.model).lower()}Component.{node.name} = {node.name};")
                 tab.append(node.name)
                 self.newline(1)
         self.indentation -= 1
         self.write("}")
 
     def estimate_wrap(self):
-        modelt_name = self.modelt.name
+        modelt_name = signature2(self.modelt)
         self.write(f"public void Estimate{modelt_name}(")
         for node in self.realinp:
             self.visit_decl(node.pseudo_type)

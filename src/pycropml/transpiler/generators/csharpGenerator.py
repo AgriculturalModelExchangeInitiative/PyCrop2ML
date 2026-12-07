@@ -3,7 +3,8 @@ import os
 from copy import deepcopy
 from pathlib import Path
 
-from pycropml.nameconvention import signature2, signature2_from_name
+from pycropml.nameconvention import (csharp_signature as signature2,
+                                     csharp_type_name as signature2_from_name)
 from pycropml.transpiler.codeGenerator import CodeGenerator
 from pycropml.transpiler.rules.csharpRules import CsharpRules
 from pycropml.transpiler.generators.docGenerator import DocGenerator
@@ -28,7 +29,7 @@ class CsharpGenerator(CodeGenerator,CsharpRules):
         self.model=model
         self.indent_with=' '*4
         self.initialValue=[]
-        self.name= name
+        self.name = (signature2_from_name(name) if name and type(self) in (CsharpGenerator, CsharpCompo) else name)
         self.z = middleware(self.tree)
         self.z.transform(self.tree)
         if self.model: 
@@ -281,7 +282,7 @@ class CsharpGenerator(CodeGenerator,CsharpRules):
         if "function" in dir(node.value) and node.value.function.split('_')[0]=="model":
             name  = node.value.function.split('model_')[1]
             for m in self.model.model:
-                if name.lower() == signature2(m).lower():
+                if signature2_from_name(name).lower() == signature2(m).lower():
                     name = signature2(m)
                     break
             self.write("_%s.CalculateModel(s,s1, r, a, ex);"%(name))
@@ -559,7 +560,7 @@ class CsharpGenerator(CodeGenerator,CsharpRules):
                     self.visit_decl(arg.pseudo_type)
                     self.write(' ' +arg.name)
                     self.write(self.public_properties%(arg.name,arg.name))
-            self.write(self.constructor%(self.model.name,self.model.name) ) if not node.name.startswith("init_") else ""
+            self.write(self.constructor%(signature2(self.model),signature2(self.model)) ) if not node.name.startswith("init_") else ""
             self.newline(node)      
             self.write("public void ")
             self.write(" CalculateModel(") if not node.name.startswith("init_") else self.write("Init(")
@@ -1229,6 +1230,7 @@ class CsharpTrans(CodeGenerator,CsharpRules):
 
 
     def generate(self, nodes, typ): 
+        typ = signature2_from_name(typ)
         self.write("public class %s "%signature2_from_name(typ))
         self.newline()
         self.write("{")
@@ -1254,6 +1256,7 @@ class CsharpTrans(CodeGenerator,CsharpRules):
 
 
 def to_struct_cs(models, rep, name):
+    name = signature2_from_name(name)
     #print(dir(models[0]), models[0].diff_in)
     generator = CsharpTrans(models)
     generator.result=[u"using System;\nusing System.Collections.Generic;\n"]
@@ -1327,7 +1330,6 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         self.indentation += 1     
         self.visit(node.body)
         self.newline(node)
-        '''
         if not self.model.initialization:
             self.write("/// <summary>")
             self.newline(1)
@@ -1336,7 +1338,7 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
             self.write("/// </summary>")
             self.newline(1)
             self.initcomposition(node)
-            self.newline(extra=1)   '''      
+            self.newline(extra=1)
         if "function" in dir(self.model) and self.model.function:
             func_name = os.path.split(self.model.function[0].filename)[1]
             func_path = os.path.join(self.model.path,"src","pyx", func_name)
@@ -1387,7 +1389,7 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
     def visit_function_definition(self, node):      
         self.add_features(node)
         self.funcname = node.name
-        self.write(self.constructor%("%sComponent"%self.model.name, "%sComponent"%self.model.name)) if not node.name.startswith("init_") else self.write("")
+        self.write(self.constructor%("%sComponent"%signature2(self.model), "%sComponent"%signature2(self.model))) if not node.name.startswith("init_") else self.write("")
         self.newline(extra=1)          
         self.createModelInstances() if not node.name.startswith("init_") else self.write("")   
         self.newline(extra=1)
@@ -1419,7 +1421,7 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         #self.indentation -= 1 
         self.write('}') 
         self.newline(node)
-        typ = self.model.name+"Component"
+        typ = signature2(self.model)+"Component"
         if not node.name.startswith("init_"):
             self.write(self.copy_constr_compo%(typ,typ))  
             self.copyconstructor(self.node_param)
@@ -1433,7 +1435,7 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         if "function" in dir(node.value) and node.value.function.split('_')[0]=="model":
             name  = node.value.function.split('model_')[1]
             for m in self.model.model:
-                if name.lower() == signature2(m).lower():
+                if signature2_from_name(name).lower() == signature2(m).lower():
                     name = signature2(m)
                     break
             self.write("_%s.CalculateModel(s,s1, r, a, ex);"%(name))
@@ -1442,7 +1444,7 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         elif "function" in dir(node.value) and node.value.function.split('_')[0]=="init":
             name  = node.value.function.split('init_')[1]
             for m in self.model.model:
-                if name.lower() == signature2(m).lower():
+                if signature2_from_name(name).lower() == signature2(m).lower():
                     name = signature2(m)
                     break
             self.write("_%s.Init(s,s1, r, a, ex);"%(name))
@@ -1586,7 +1588,14 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         tab = []
         for node in self.model.inputs :  
             if "variablecategory" in dir(node) and node.variablecategory=="exogenous" and node.name not in tab:  
-                self.write("ex.%s = null; // To be modified"%(node.name))
+                # Respect metadata defaults without assigning null to value types.
+                value = getattr(node, "default", None)
+                if node.datatype in ("DOUBLE", "INT") and value not in (None, "", "null"):
+                    self.write("ex.%s = %s;" % (node.name, value))
+                else:
+                    self.write("ex.%s = default(" % node.name)
+                    self.visit_decl(CsharpTrans.DATATYPE[node.datatype])
+                    self.write(");")
                 self.newline(1)
                 tab.append(node.name)
         self.indentation -= 1 
@@ -1616,6 +1625,8 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         self.newline(1)
         self.indentation += 1
         self.write("s = new %sState();"%(name))
+        self.newline(1)
+        self.write("s1 = new %sState();"%(name))
         self.newline(1)
         self.write("r = new %sRate();"%(name))
         self.newline(1)
@@ -1677,7 +1688,7 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         self.newline(1)
         self.write("loadParameters();")
         self.newline(1)
-        self.write("%sComponent.Init(s, s1, r, a, ex);"%(self.model.name.lower()))
+        self.write("%sComponent.Init(s, s1, r, a, ex);"%(signature2(self.model).lower()))
         self.newline(1)
         self.indentation -= 1
         self.write("}")
@@ -1693,14 +1704,14 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
             if node.name in self.parameters and node.name not in tab:  
                 if node.name in self.constparam:
                     if self.constparam[node.name] and isinstance(node.pseudo_type, list) and self.constparam[node.name]:
-                        self.write("%sComponent.%s = "%(self.model.name.lower(), node.name))
+                        self.write("%sComponent.%s = "%(signature2(self.model).lower(), node.name))
                         self.write( f'{{{self.constparam[node.name].replace("[","").replace("]","")}}};') 
                     elif self.constparam[node.name] and node.pseudo_type=="str" and self.constparam[node.name]:
-                        self.write("%sComponent.%s = '%s'"%(self.model.name.lower(), node.name, self.constparam[node.name]))
+                        self.write("%sComponent.%s = '%s'"%(signature2(self.model).lower(), node.name, self.constparam[node.name]))
                     elif self.constparam[node.name] and self.constparam[node.name]:
-                        self.write("%sComponent.%s = %s; "%(self.model.name.lower(), node.name, self.constparam[node.name]))                             
-                    else: self.write("%sComponent.%s = null; // To be modified"%(self.model.name.lower(), node.name))
-                else: self.write("%sComponent.%s = null; // To be modified"%(self.model.name.lower(), node.name))
+                        self.write("%sComponent.%s = %s; "%(signature2(self.model).lower(), node.name, self.constparam[node.name]))
+                    else: self.write("%sComponent.%s = null; // To be modified"%(signature2(self.model).lower(), node.name))
+                else: self.write("%sComponent.%s = null; // To be modified"%(signature2(self.model).lower(), node.name))
                 tab.append(node.name)
                 self.newline(1)
         self.indentation -= 1 
@@ -1721,13 +1732,14 @@ class CsharpCompo(CsharpTrans,CsharpGenerator):
         for node in self.realinp:
             self.write("%s.%s = %s;"%(node.cat, node.name, node.name))
             self.newline(1)
-        self.write("%sComponent.CalculateModel(s,s1, r, a, ex);"%(self.model.name.lower()))
+        self.write("%sComponent.CalculateModel(s,s1, r, a, ex);"%(signature2(self.model).lower()))
         self.newline(1)
         self.indentation -= 1 
         self.write("}")
 
 
 def to_wrapper_cs(models, rep, name):
+    name = signature2_from_name(name)
     generator = CsharpCompo(model = models)
     generator.result=[u"using System;\nusing System.Collections.Generic;\nusing System.Linq;\n"]
     generator.model2Node()
