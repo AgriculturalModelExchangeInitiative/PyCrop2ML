@@ -41,7 +41,19 @@ def signature(model, format):
     Returns:
         str: name
     """
+    if format == "cs":
+        return csharp_signature(model)
     if format in ("py", "r", "f90"):
         return signature1(model)
     else:
         return signature2(model)
+
+def csharp_type_name(name):
+    """PascalCase for C# types; preserve the casing inside existing words."""
+    import re
+    words = re.split(r"[_\s-]+", name.strip())
+    return "".join(word[:1].upper() + word[1:] for word in words if word)
+
+
+def csharp_signature(model):
+    return csharp_type_name(model.name)
