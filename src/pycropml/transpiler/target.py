@@ -29,6 +29,12 @@ class TargetPlatform:
     format_fortran: bool = False
     api_version: str = TARGET_PLATFORM_API_VERSION
     composition_extension: Optional[str] = None
+    #: Section of a package's metadata.xml that records this transformation,
+    #: "Languages" or "Platforms". None for a target that produces no
+    #: declarable artefact, such as "check", and for one that package.dtd does
+    #: not know yet. Keeping it here rather than in the pipeline is what lets
+    #: the conversion pipeline stay independent of any particular language.
+    metadata_section: Optional[str] = None
 
     def __post_init__(self):
         for attribute in ("name", "module", "generator", "composer"):
@@ -99,7 +105,11 @@ class TargetPlatform:
             package_name=context.package_name,
         )
         simulation.generate()
-        (context.target_package / "simulation.py").write_text(
+        # Named after the component: a package may hold several
+        # compositions, and a fixed "simulation.py" let the last one
+        # overwrite the others. No generated package imports it by name.
+        name = f"simulation_{context.component_name}.py"
+        (context.target_package / name).write_text(
             "".join(simulation.result),
             encoding="utf-8",
         )
