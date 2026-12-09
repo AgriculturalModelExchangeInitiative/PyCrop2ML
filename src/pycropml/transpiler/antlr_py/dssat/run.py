@@ -18,7 +18,7 @@ from pycropml.transpiler.antlr_py.createXml import Pl2Crop2ml, create_repo
 import tempfile
 import copy
 
-types = ["float", "str", "list", "array", "int", "boolean"]
+types = ["float", "str", "list", "array", "int", "boolean", "bool", "double"]
 
 model_tags = ["!%%CyML Model Begin%%", "!%%CyML Model End%%"]
 init_tags=["!%%CyML Init Begin%%", "!%%CyML Init End%%"]
@@ -408,7 +408,7 @@ def run_dssat(component, package):
             
 
 
-dicttype = {"str":"STRING", "int":"INT", "float":"DOUBLE"}
+dicttype = {"str":"STRING", "int":"INT", "float":"DOUBLE", "bool":"BOOLEAN", "double":"DOUBLE"}
     
 def transform_type(pseudo_type):
     if isinstance(pseudo_type, list):

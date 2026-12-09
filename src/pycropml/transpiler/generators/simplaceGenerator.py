@@ -99,10 +99,19 @@ class SimplaceGenerator(JavaGenerator):
                 self.newline(node)
                 if 'value' not in dir(n) and n.type not in ("list", "tuple", "dict", "array"):
                     self.write(self.types[n.pseudo_type])
-                    self.write(' %s%s;'%("t_" if n.name in self.var else "", n.name) )
+                    # No "t_" prefix. This branch is reached only when
+                    # self.ismodel is False, i.e. inside an auxiliary function,
+                    # and visit_local does not rename uses there either (it
+                    # guards on funcname.startswith("model_"/"init_")). Renaming
+                    # just the declaration left every use bound to the
+                    # FWSimVariable field of the same name, so a helper whose
+                    # local happens to be named after a component output did not
+                    # compile. A plain local shadows the field, exactly as the
+                    # java target already relies on.
+                    self.write(' %s;' % n.name)
                 elif 'elements' not in dir(n) and n.type in ("list","array"):
                     if n.type=="list":
-                        self.write("List<%s> %s%s = new ArrayList<>(Arrays.asList());"%("t_" if n.name in self.var else "",self.types2[n.pseudo_type[1]],n.name))
+                        self.write("List<%s> %s = new ArrayList<>(Arrays.asList());"%(self.types2[n.pseudo_type[1]], n.name))
                     if n.type=="array":
                         self.write(self.types[n.type]%(self.types2[n.pseudo_type[1]], n.name))
                         if "elts" in dir(n) and n.elts:
@@ -289,7 +298,10 @@ class SimplaceGenerator(JavaGenerator):
                 if node.return_type[0]=="tuple":
                     self.extfuncs.append(node)
                     self.extfunc = node
-                    self.write(f"public {node.name} Calculate_{node.name} (")   
+                    # static, like every other auxiliary: the body touches only
+                    # its parameters and locals. Without it, the static helpers
+                    # that call this wrapper cannot reference it.
+                    self.write(f"public static {node.name} Calculate_{node.name} (")
                 else:  
                     self.write("public static ")
                     self.visit_decl(node.return_type) if node.return_type else self.write("void")
@@ -583,10 +595,14 @@ class SimplaceCompo(JavaGenerator):
         JavaGenerator.__init__(self, tree, model, self.name)
     
     def visit_module(self, node):
-        xml_ = Pl2Crop2ml(self.model, "Simplace.SoilTemp").run_simplace()    
-        print("iiiiiiiiiiiii", xml_)         
+        xml_ = Pl2Crop2ml(self.model, "Simplace.SoilTemp").run_simplace()
         package = Path(self.model.path).name.replace("-", "_")
-        filename = Path(self.model.model[0].path) / "src" / "simplace" / package / ("%s.xml" % self.model.name)
+        # SIMPLACE resolves a component group's configuration by appending
+        # ".grp.xml" to the dotted class name (FWSimComponentGroup
+        # .readConfiguration), and its own FWSimComponentGroupCodeGen writes
+        # the file with that suffix. A plain "<Name>.xml" is never found: all
+        # ten groups shipped in simplace_modules.jar are "*.grp.xml".
+        filename = Path(self.model.model[0].path) / "src" / "simplace" / package / ("%s.grp.xml" % self.model.name)
         with filename.open("wb") as xml_file:
             r = '<?xml version="1.0" encoding="UTF-8"?>\n'
             r += '<!DOCTYPE configuration PUBLIC "-//SIMPLACE/DTD GRP 1.0//EN" "http://simplace.net/dtd/GroupComponent.dtd">\n'

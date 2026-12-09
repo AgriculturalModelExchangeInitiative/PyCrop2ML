@@ -10,6 +10,7 @@ Problems:
 from __future__ import print_function
 from __future__ import absolute_import
 from pathlib import Path
+from pycropml.nameconvention import csharp_type_name, csharp_signature
 from pycropml.composition import model_parser
 
 class Model2Package(object):
@@ -48,7 +49,7 @@ class Model2Package(object):
         num=0
         dir_crop2ml = Path(m.path)/"crop2ml"
         dir_compo = next(dir_crop2ml.glob("composition*.xml"))
-        name_mc = model_parser(dir_compo)[0].name     
+        name_mc = csharp_type_name(model_parser(dir_compo)[0].name)
         psets = m.parametersets
         def categ(k, inout):
             state = [m.name for m in inout if "variablecategory" in dir(m) and m.variablecategory =="state"]
@@ -71,7 +72,7 @@ class Model2Package(object):
         code += tab + "%sRate r = new %sRate();\n"%(name_mc, name_mc)
         code += tab + "%sAuxiliary a = new %sAuxiliary();\n"%(name_mc, name_mc)
         code += tab + "%sExogenous ex = new %sExogenous();\n"%(name_mc, name_mc)
-        code += tab + "%s mod = new %s();\n"%(m.name, m.name)
+        code += tab + "%s mod = new %s();\n"%(csharp_signature(m), csharp_signature(m))
         for inp in inputs:            
             sig+= tab+self.DATATYPE[inp.datatype]+" "+inp.name+";\n"        
         for v_tests in m.testsets:
@@ -156,11 +157,7 @@ class Model2Package(object):
         return files
     
 def signature(model):
-    name = model.name
-    name = name.strip()
-    name = name.replace(' ', '_')
-
-    return name
+    return csharp_signature(model)
 
 
 

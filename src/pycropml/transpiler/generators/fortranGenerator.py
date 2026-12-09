@@ -535,7 +535,9 @@ class FortranGenerator(CodeGenerator, FortranRules):
         if var_range.res : self.visit_declaration([Node(type="int", name="i_cyml_r", pseudo_type="int")])
         interVar = [i for i in newNode if "feat" not in dir(i) and i.name not in rname]
         self.visit_declaration(interVar)
-        if len(self.z.returns)>=1 or "name" not in dir(self.z.returns[0].value): 
+        if self.z.returns and (len(self.z.returns)>1 or "name" not in dir(self.z.returns[0].value)): 
+            # a single `return <variable>` is already declared above, as the
+            # function result; declaring res_cyml here would duplicate it
             self.visit_declaration([Node(type="local", name="res_cyml", pseudo_type=node.return_type)])
         elif len(self.z.returns)==1 and "name" in dir(self.z.returns[0].value) and self.z.returns[0].value.name in parameters:
             self.visit_declaration([Node(type="local", name="res_cyml", pseudo_type=node.return_type)])

@@ -41,7 +41,9 @@ class TargetPipeline:
 
         topology = Topology(context.package_name, context.package)
         context.composition = topology.model
-        context.component_name = nameconvention.signature2_from_name(topology.model.name)
+        context.component_name = nameconvention.component_name(
+            topology.model.name, self.target.extension
+        )
 
         self.target.generate_domain_classes(context)
         self.target.generate_wrapper(context)
@@ -119,7 +121,7 @@ class TargetPipeline:
                         Model2Nb(
                             model,
                             code,
-                            name,
+                            signature,
                             context.test_directory,
                         ).generate_nb(
                             self.target_name,

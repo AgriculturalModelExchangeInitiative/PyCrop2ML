@@ -655,8 +655,22 @@ class AstTransformer():
         if self.code:
             self.codelines = self.code.split("\n")
 
+    @property
+    def _functions(self):
+        """The top-level function table, created on first use.
+
+        transformer() used to seed this on self.type_env, which is a child
+        env on some entry points (the `stics` source parses each unit on its
+        own rather than from a merged ASG).  Every reader looks it up on
+        .top, so on a child env the table stayed None and any function call
+        or declaration raised TypeError.  Always go through .top.
+        """
+        if self.type_env.top['functions'] is None:
+            self.type_env.top['functions'] = {}
+        return self.type_env.top['functions']
+
     def transformer(self):
-        self.type_env['functions'] = {}
+        self.type_env.top['functions'] = {}
         self.assign = False
         self.index = []
         self.indexnames = []
@@ -689,24 +703,24 @@ class AstTransformer():
                     self.definitions.append(('function', str(n.subroutineName.NAME)))
                     self._definition_index['functions'][str(n.subroutineName.NAME)] = n
                     if n.subroutineRange.subroutineParList.subroutinePars:
-                        self.type_env.top['functions'][str(n.subroutineName.NAME)] = [
+                        self._functions[str(n.subroutineName.NAME)] = [
                         'Function'] + ([None] * len(n.subroutineRange.subroutineParList.subroutinePars)) + [None]
                     else:
-                        self.type_env.top['functions'][str(n.subroutineName.NAME)] = [
+                        self._functions[str(n.subroutineName.NAME)] = [
                         'Function'] + [None]
                         
-                    self.type_env.top[str(n.subroutineName.NAME)] = self.type_env.top['functions'][str(n.subroutineName.NAME)]
+                    self.type_env.top[str(n.subroutineName.NAME)] = self._functions[str(n.subroutineName.NAME)]
                 elif  n.__class__.__name__ == "FunctionSubprogram": #isinstance(n, SubroutineSubprogram)
                     self.definitions.append(('function', str(n.functionName.NAME)))
                     self._definition_index['functions'][str(n.functionName.NAME)] = n
                     if n.functionRange.functionParList.functionPars:
-                        self.type_env.top['functions'][str(n.functionName.NAME)] = [
+                        self._functions[str(n.functionName.NAME)] = [
                         'Function'] + ([None] * len(n.functionRange.functionParList.functionPars.functionPar)) + [None]
                     else:
-                        self.type_env.top['functions'][str(n.functionName.NAME)] = [
+                        self._functions[str(n.functionName.NAME)] = [
                         'Function'] + [None]
                         
-                    self.type_env.top[str(n.functionName.NAME)] = self.type_env.top['functions'][str(n.functionName.NAME)]
+                    self.type_env.top[str(n.functionName.NAME)] = self._functions[str(n.functionName.NAME)]
                 if n.__class__.__name__ == "Module" : #isinstance(n, SubroutineSubprogram)
                     name = str(n.moduleStmt.moduleName)
                     self._attr_index[name] = {}
@@ -1068,7 +1082,7 @@ class AstTransformer():
         for o in outs:
             o['type'] = "local"
             outs_.append(o)
-        #self.type_env.top["functions"][res["name"]] = [res["return_type"]]
+        #self._functions[res["name"]] = [res["return_type"]]
         
         if len(outs_)>1 :
             type_ = "tuple"
@@ -1583,8 +1597,11 @@ class AstTransformer():
                     ):
         if unsignedArithmeticConstant : 
             res = self.visit(unsignedArithmeticConstant)
-            res2 = eval(res)
-            typ = str(type(res2)).split(" ")[1][1:-2]
+            # Fortran D exponents denote double precision; CyML uses E notation.
+            res = res.replace("D", "e").replace("d", "e")
+            typ = "float" if any(c in res.lower() for c in (".", "e")) else "int"
+            # Validate the literal without evaluating source text as Python code.
+            float(res) if typ == "float" else int(res)
             return {"type":typ, "value":res, "pseudo_type": typ}
         if nameDataRef : 
             return self.visit(nameDataRef)
@@ -1830,7 +1847,7 @@ class AstTransformer():
             else:
                 return self._translate_builtin_call('global', name, args, location, attrib=0)
         else:
-            c = self.type_env.top['functions']
+            c = self._functions
             message = str(NAME)
             
             #TODO
@@ -2054,7 +2071,7 @@ class AstTransformer():
         
         else:
             fname = name
-            c = self.type_env.top['functions']
+            c = self._functions
             if fname in c:
                 pseudo_type = c[fname][-1]
             else: pseudo_type="unknown"
@@ -2191,7 +2208,7 @@ class AstTransformer():
                 "return_type": return_type[0],
                 "block":body,
                 "comments":comments}
-        self.type_env.top["functions"][res["name"]] = [res["return_type"]]
+        self._functions[res["name"]] = [res["return_type"]]
         return res
 
 

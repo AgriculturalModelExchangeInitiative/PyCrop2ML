@@ -16,6 +16,7 @@ from pycropml.transpiler.antlr_py.fortran.fortranExtraction import FortranExtrac
 from pycropml.transpiler.antlr_py.extract_metadata_from_comment import extract
 from pycropml.transpiler.antlr_py.fortran.fortran_preprocessing import Declarations, Local, Call_stmt, Implicit_return
 from pycropml.transpiler.antlr_py import repowalk
+from pycropml.transpiler.errors import PseudoCythonNotTranslatableError
 from pycropml.transpiler.antlr_py.to_specification import extractMetaInfo, createObjectModel, extractcomments, createObjectCompo
 from pycropml.transpiler.antlr_py.codeExtraction import extraction
 
@@ -23,7 +24,7 @@ from pycropml.transpiler.antlr_py.codeExtraction import extraction
 
 """
 
-types = ["float", "str", "list", "array", "int", "boolean"]
+types = ["float", "str", "list", "array", "int", "boolean", "bool", "double"]
 
 model_tags = ["!%%CyML Model Begin%%", "!%%CyML Model End%%"]
 init_tags=["!%%CyML Init Begin%%", "!%%CyML Init End%%"]
@@ -103,9 +104,9 @@ def fortrancomments(code ):
 
 def run_fortran(routines, output):
     
-    compositeStrat= Path(routines).glob('*Component.f90')
-    compositeStrat = next(compositeStrat)
-    simpleStrat = [f for f in Path(routines).glob('*.f90')  if (f not in compositeStrat and not str(f).endswith("list_sub.f90"))]
+    compositeStrat = next(Path(routines).glob('*Component.f90'), None)
+    simpleStrat = [f for f in Path(routines).glob('*.f90')
+                   if f != compositeStrat and not str(f).endswith("list_sub.f90")]
     create_repo(output)
     files = repowalk.walk(routines, 'f90')
     
@@ -122,7 +123,15 @@ def run_fortran(routines, output):
         
         z =  FortranExtraction()
         for f90_unit in f90_units:
-            name = re.findall(r'(subroutine\s+.+\()', f90_unit)[0].replace("subroutine", "").replace("(", "").strip()    
+            # Fortran is case-insensitive, so the keyword may be written in any
+            # case; capture the name itself rather than slicing the match.
+            match = re.search(r'\bsubroutine\s+([A-Za-z_]\w*)\s*\(', f90_unit,
+                              re.IGNORECASE)
+            if match is None:
+                raise PseudoCythonNotTranslatableError(
+                    "A %s / %s block in %s contains no subroutine declaration."
+                    % (model_tags[0], model_tags[1], v))
+            name = match.group(1)
             # extract algorithm of each py_unit using file_asg, the name of the unit
             meth = z.getSubroutine(file_asg, name) 
             startcom = description_tags[0] # start of description extraction

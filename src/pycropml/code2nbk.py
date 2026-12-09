@@ -54,7 +54,11 @@ class Model2Nb(object):
                 #fileVar = Path(os.path.join(tg_rep, "%s%s.%s" % (mc_name.capitalize() if language=="java" else mc_name, v, language)))
                 with fileVar.open("r") as var_file:
                     fi = var_file.read()
-                namev = "%s%s" % (mc_name if language == "cs" else mc_name.capitalize(), v)
+                # mc_name arrives already cased for the target (see
+                # nameconvention.component_name), and it is the name the file
+                # just opened above was written under. Re-casing it here made
+                # the heading disagree with that file.
+                namev = "%s%s" % (mc_name, v)
 
                 text = u"""\
 ### Domain Class %s""" % namev

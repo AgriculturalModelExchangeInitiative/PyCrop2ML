@@ -2,6 +2,7 @@ from __future__ import absolute_import
 from __future__ import print_function
 
 import os
+import re
 from pathlib import Path
 import tempfile
 from collections import OrderedDict
@@ -21,7 +22,7 @@ from pycropml.transpiler.antlr_py.to_specification import extractMetaInfo, creat
 from pycropml.transpiler.antlr_py.createXml import Pl2Crop2ml, generate_compositefile, generate_unitfile, create_repo
 from pycropml.transpiler.antlr_py.extract_metadata_from_comment import ExtractComments, extract
 
-types = ["float", "str", "list", "array", "int", "boolean"]
+types = ["float", "str", "list", "array", "int", "boolean", "bool", "double"]
 
 model_tags = ["!%%CyML Model Begin%%", "!%%CyML Model End%%"]
 init_tags=["!%%CyML Init Begin%%", "!%%CyML Init End%%"]
@@ -138,10 +139,17 @@ def run_stics(component, package):
     fp.close() 
     
     
-    # dtermine the package name to be used in models file
-    m = os.path.basename(Path(package))
-    m = m.split("_")
-    package_name = m[0] +"." + "".join(m[1:])
+    # dtermine the package name to be used in models file.
+    # An annotated source may name the package namespace explicitly, which a
+    # directory name cannot always express:
+    #     !            * ModelID: STICS.ET.PriestleyTaylor
+    pkgid = re.search(r"ModelID\s*:\s*([\w.\-]+)", code)
+    if pkgid:
+        package_name = pkgid.group(1)
+    else:
+        m = os.path.basename(Path(package))
+        m = m.split("_")
+        package_name = m[0] +"." + "".join(m[1:])
     models = []
     extr = FortranExtraction()
     # Find the not required functions or subroutines
@@ -246,8 +254,11 @@ def run_stics(component, package):
             extfunc = exterfunc.difference(notreq) 
          
             for ext in extfunc:
-                mdata.function.append(ext)
                 func = extr.getSubroutine(asgt, ext)
+                if not func:
+                    # not defined in the component: a library or intrinsic call
+                    continue
+                mdata.function.append(ext)
                 extcode = translate_simple(func, total_tree=asgt)
                 exfunc = os.path.join(package, "crop2ml", "algo", "pyx", ext + ".pyx")
                 with open(exfunc, "w") as fi:
@@ -295,7 +306,7 @@ def run_stics(component, package):
             
 
 
-dicttype = {"str":"STRING", "int":"INT", "float":"DOUBLE"}
+dicttype = {"str":"STRING", "int":"INT", "float":"DOUBLE", "bool":"BOOLEAN", "double":"DOUBLE"}
     
 def transform_type(pseudo_type):
     if isinstance(pseudo_type, list):

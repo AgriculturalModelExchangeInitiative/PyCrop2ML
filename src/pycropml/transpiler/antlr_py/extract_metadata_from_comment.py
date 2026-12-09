@@ -11,6 +11,8 @@ from pycropml.composition import ModelComposition
 from pycropml.modelunit import ModelUnit
 from pycropml.description import Description
 from pycropml.inout import Input, Output
+from pycropml.parameterset import Parameterset
+from pycropml.checking import Testset
 
 # Return a file's comments.
 def ExtractComments(filename, c_st_single, c_st_multi, c_end_multi):
@@ -138,7 +140,7 @@ def attval(text):
             val = ensure_text(line.strip())
 
         # Clean common comment junk at line start
-        val = re.sub(r"^[ \t*/#!-]+", "", val).strip()
+        val = re.sub(r"^[ \t*/#!]+", "", val).strip()
 
         if attr in dic:
             dic[attr] += "\n" + val
@@ -146,6 +148,117 @@ def attval(text):
             dic[attr] = val
 
     return dic
+
+# --------------------------------------------------------------------------
+# parametersets and testsets
+#
+# These two sections had no expression in annotated source: a Crop2ML package
+# had to carry them as separate XML fragments, spliced in after `cyml -c`,
+# which meant the annotated source was not quite the single source of truth
+# and a regeneration that forgot the splice silently produced a package with
+# no tests at all.
+#
+# The syntax follows the one already used for inputs and outputs -- a `*
+# name:` item per entry, `**` attributes under it -- with a third level for
+# the values of one test:
+#
+#   - parametersets:
+#       * name: stics_default
+#             ** description : STICS default values
+#             ** param latitude : 29.652
+#   - testsets:
+#       * name: stics
+#             ** parameterset : stics_default
+#             ** description : values produced by the original STICS code
+#             ** test : test1
+#                   *** input dayOfYear : 1
+#                   *** output extraterrestrialRadiation : 20.2 (precision 3)
+#
+# `param`, `input` and `output` are spelled out rather than inferred so that a
+# parameter or variable may be named `description` or `parameterset` without
+# colliding with an attribute.
+# --------------------------------------------------------------------------
+
+#: `** param <name> : <value>`
+pattern_param = re.compile(r"(?im)^[ \t*/#!-]*\*\*\s*param\s+(?P<name>\w+)\s*:\s*(?P<value>.*)$")
+#: `** test : <name>`, which opens a test
+pattern_test = re.compile(r"(?im)^[ \t*/#!-]*\*\*\s*test\s*:\s*(?P<name>[^\n]+)$")
+#: `*** input|output <name> : <value>`, optionally `(precision <n>)`
+pattern_value = re.compile(
+    r"(?im)^[ \t*/#!-]*\*\*\*\s*(?P<kind>input|output)\s+(?P<name>\w+)\s*:\s*"
+    r"(?P<value>.*?)\s*(?:\(\s*precision\s+(?P<precision>\d+)\s*\))?\s*$")
+#: `** <attribute> : <value>` for description and parameterset
+pattern_simple = re.compile(r"(?im)^[ \t*/#!-]*\*\*\s*(?P<attribute>\w+)\s*:\s*(?P<value>.*)$")
+
+
+def _extract_parametersets(comment):
+    """{name: Parameterset} from the `- parametersets:` section, empty if absent."""
+    body = _find_section(comment, "parametersets")
+    sets = {}
+    for name, item in _split_named_items(body):
+        description = ""
+        params = {}
+        for line in item.split("\n"):
+            m = pattern_param.match(line)
+            if m:
+                params[m.group("name")] = ensure_text(m.group("value").strip())
+                continue
+            m = pattern_simple.match(line)
+            if m and m.group("attribute").strip().lower() == "description":
+                description = ensure_text(m.group("value").strip())
+        ps = Parameterset(name, description)
+        ps.params = params
+        sets[name] = ps
+    return sets
+
+
+def _extract_testsets(comment):
+    """[Testset] from the `- testsets:` section, empty if absent.
+
+    A Testset carries `test`, a list of one-key dicts
+    {test name: {"inputs": {...}, "outputs": {...}}}, which is the shape the
+    XML writer consumes. An output value is a plain string, or a
+    (value, precision) tuple when the line gives a precision.
+    """
+    body = _find_section(comment, "testsets")
+    out = []
+    for name, item in _split_named_items(body):
+        description = ""
+        parameterset = ""
+        tests = []
+        current = None
+        for line in item.split("\n"):
+            m = pattern_test.match(line)
+            if m:
+                tname = ensure_text(m.group("name").strip())
+                current = {"inputs": {}, "outputs": {}}
+                tests.append({tname: current})
+                continue
+            m = pattern_value.match(line)
+            if m:
+                if current is None:
+                    # a value before any `** test :` has no test to belong to
+                    continue
+                value = ensure_text(m.group("value").strip())
+                precision = m.group("precision")
+                key = "inputs" if m.group("kind").lower() == "input" else "outputs"
+                if key == "outputs" and precision is not None:
+                    current[key][m.group("name")] = (value, precision)
+                else:
+                    current[key][m.group("name")] = value
+                continue
+            m = pattern_simple.match(line)
+            if m:
+                attr = m.group("attribute").strip().lower()
+                if attr == "description":
+                    description = ensure_text(m.group("value").strip())
+                elif attr == "parameterset":
+                    parameterset = ensure_text(m.group("value").strip())
+        ts = Testset(name, parameterset, description)
+        ts.test = tests
+        out.append(ts)
+    return out
+
 
 def extract(comment):
     # -------- header (safe) --------
@@ -189,6 +302,10 @@ def extract(comment):
         data.update(attval(body))
         outList.append(Output(data))
     munit.outputs = outList  # empty if missing
+
+    # -------- parametersets and testsets (optional) --------
+    munit.parametersets = _extract_parametersets(comment)
+    munit.testsets = _extract_testsets(comment)
 
     return munit
 

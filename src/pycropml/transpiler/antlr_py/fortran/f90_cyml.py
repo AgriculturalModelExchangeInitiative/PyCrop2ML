@@ -80,8 +80,10 @@ class F90_Cyml_ast():
 
 
     def visit_function_definition(self, node):
-        varnotdeclared = node.notdeclared
-        imports = node.imports
+        # A Fortran FUNCTION node carries neither `notdeclared` nor `imports`:
+        # only a SUBROUTINE node does.
+        varnotdeclared = node.notdeclared if "notdeclared" in dir(node) else None
+        imports = node.imports if "imports" in dir(node) else []
         extr2 = FortranExtraction()
         if varnotdeclared:
             res = extr2.getDecl(self.treeG, imports, varnotdeclared)
