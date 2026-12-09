@@ -48,13 +48,15 @@ def test_energy_balance_package_generation(tmp_path):
 
     transpile_package(package, "py")
     python_output = assert_generated_component(package, "py")
-    assert (python_output / "simulation.py").is_file()
+    # Named after the composition: a package may hold several, and a fixed
+    # "simulation.py" let the last one overwrite the others.
+    assert (python_output / "simulation_EnergyBalance.py").is_file()
     assert (package / "src" / "py" / "pyproject.toml").is_file()
 
     transpile_package(package, "openalea")
     openalea_output = assert_generated_component(package, "openalea")
     assert (openalea_output / "__wralea__.py").is_file()
-    assert not (openalea_output / "simulation.py").exists()
+    assert not list(openalea_output.glob("simulation_*.py"))
 
 
 def test_phenology_package_generation(tmp_path):

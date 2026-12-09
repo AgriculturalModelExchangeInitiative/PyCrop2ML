@@ -52,7 +52,9 @@ readme = {file = ["README.rst"]}
 
 
 [tool.setuptools.package-data]
-pycropml = ["**/*.json", "**/*.xml", "**/*.ini"]
+# *.txt ships src/pycropml/licenses/, the licence texts that `cyml --component`
+# writes into a new package.
+pycropml = ["**/*.json", "**/*.xml", "**/*.ini", "**/*.txt"]
 
 # section specific to conda-only distributed package (not used by pip yet)
 [tool.conda.environment]
