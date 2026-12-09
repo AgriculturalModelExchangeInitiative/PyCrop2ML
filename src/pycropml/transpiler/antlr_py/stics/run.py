@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 from collections import OrderedDict
 
+from pycropml import error
 from pycropml.composition import Description
 from pycropml.transpiler.antlr_py import repowalk
 from pycropml.transpiler.antlr_py.to_CASG import to_CASG, to_dictASG
@@ -111,14 +112,89 @@ def fortrancomments(code ):
 """ Read DSSAT component and infer Initializations, Algorithms and External Functions
 
 """
+PACKAGE_ANNOTATION = re.compile(r"Package\s*:\s*([\w.\-]+)")
+#: Former spelling of the same annotation. It reads as a model identifier but
+#: names the package: the generated modelid is "<package>.<model name>", so
+#: "ModelID: STICS.ET" yields modelid="STICS.ET.NetRadiation". Still read, and
+#: to be dropped once annotated sources have moved to Package.
+MODELID_ANNOTATION = re.compile(r"ModelID\s*:\s*([\w.\-]+)")
+
+
+def package_from_directory(package):
+    """The package a directory name stands for, the last of the three rules.
+
+    Kept as it was -- the first segment, a dot, the remaining ones joined
+    without a separator, so "Monica_SoilTemp" is "Monica.SoilTemp" -- except
+    that a name with no underscore used to come out with a trailing dot,
+    "pkg" giving "pkg." and so modelid="pkg..NetRadiation".
+    """
+    segments = os.path.basename(str(Path(package))).split("_")
+    if len(segments) == 1:
+        return segments[0]
+    return segments[0] + "." + "".join(segments[1:])
+
+
+def file_package(text):
+    """The package one annotated file declares, or None.
+
+    ``Package`` wins over its former spelling ``ModelID`` within a file, so a
+    file being migrated can carry both.
+    """
+    for pattern in (PACKAGE_ANNOTATION, MODELID_ANNOTATION):
+        found = pattern.search(text)
+        if found:
+            return found.group(1)
+    return None
+
+
+def declared_package(files, package):
+    """The package an annotated source belongs to.
+
+    Three rules, in order: the ``Package`` annotation, its former spelling
+    ``ModelID``, and failing both the output directory's name. A directory
+    name cannot always express a namespace, which is why the annotation
+    exists.
+
+    One conversion builds one package, so the files of a source must agree.
+    They are read one by one rather than from the merged text: a single
+    search over the merge returned whichever annotation came first, and the
+    merge order is the filesystem's, so a source whose files disagreed
+    produced a package that depended on the order of a directory listing,
+    without reporting anything.
+    """
+    declared = {}
+    for name, path in files.items():
+        with open(path, "r", encoding="utf8") as handle:
+            found = file_package(handle.read())
+        if found:
+            declared.setdefault(found, []).append(os.path.basename(name))
+    if len(declared) > 1:
+        detail = "; ".join(
+            "%r in %s" % (value, ", ".join(sorted(names)))
+            for value, names in sorted(declared.items())
+        )
+        raise error.Error(
+            "the source declares %d packages, %s. One conversion builds one "
+            "package: split the source, or make the annotations agree."
+            % (len(declared), detail)
+        )
+    if declared:
+        return next(iter(declared))
+    return package_from_directory(package)
+
+
 def run_stics(component, package):
 
 
     # Temporary file
     fp = tempfile.TemporaryFile(mode="w+t",encoding="utf8")
 
-    create_repo(package)    
     files = repowalk.walk(component, 'f90')
+    # Before create_repo, so that a source this refuses leaves no half-made
+    # package directory behind.
+    package_name = declared_package(files, package)
+
+    create_repo(package)
 
     # Merge files in a temporary file
     for name, f in files.items():
@@ -139,17 +215,6 @@ def run_stics(component, package):
     fp.close() 
     
     
-    # dtermine the package name to be used in models file.
-    # An annotated source may name the package namespace explicitly, which a
-    # directory name cannot always express:
-    #     !            * ModelID: STICS.ET.PriestleyTaylor
-    pkgid = re.search(r"ModelID\s*:\s*([\w.\-]+)", code)
-    if pkgid:
-        package_name = pkgid.group(1)
-    else:
-        m = os.path.basename(Path(package))
-        m = m.split("_")
-        package_name = m[0] +"." + "".join(m[1:])
     models = []
     extr = FortranExtraction()
     # Find the not required functions or subroutines
@@ -280,13 +345,17 @@ def run_stics(component, package):
 
 
     res_compo = extraction(code, composition_tags[0],composition_tags[1],ignore_tags[0],ignore_tags[1])
-    #print("ooo", res_compo[0])
     if res_compo:
-        compo_dictasg = to_dictASG(res_compo[0] , language)
-        compo_asg = to_CASG(compo_dictasg)
-        mc = extr.modelcomposition(res_compo[0], models, compo_asg) 
-        generate_compositefile(package, mc, package_name)   
-    
+        # One Composition block per composition, all of them: an annotated
+        # source may declare several over the same set of units, and
+        # generate_compositefile names each file after mc.name, so they do
+        # not collide. Taking res_compo[0] silently dropped the others.
+        for block in res_compo:
+            compo_dictasg = to_dictASG(block, language)
+            compo_asg = to_CASG(compo_dictasg)
+            mc = extr.modelcomposition(block, models, compo_asg)
+            generate_compositefile(package, mc, package_name)
+
     else:
         description={}
         description["name"]=mdata.name+"_"

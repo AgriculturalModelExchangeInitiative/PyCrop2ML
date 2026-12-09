@@ -1,6 +1,58 @@
 """ Model Description and Model Unit.
 
 """
+
+
+def model_package(identifier, declared=None):
+    """The Crop2ML package a model belongs to, as a dotted namespace.
+
+    Reading rule for the ``package`` attribute of ModelUnit.dtd and
+    ModelComposition.dtd: *declared* when the document states it, and
+    otherwise *identifier* with its last dotted segment removed, which is
+    what every reader did before the attribute existed. A package published
+    without the attribute therefore keeps exactly its former meaning.
+
+    The split alone is ambiguous as soon as the namespace has more than one
+    segment: "STICS.ET.Penman.NetRadiation" may come from the package
+    "STICS.ET" or from "STICS.ET.Penman", and nothing in the identifier
+    says which. That is why the attribute exists, and why a package holding
+    several compositions should state it.
+
+    On a ``<Model>`` reference inside a composition the same notion is
+    spelled ``package``, with ``package_name`` as its former spelling;
+    ``model_package_of`` reads both, and ``topology`` treats them
+    alike -- either one names the package the referenced model is resolved
+    from, by importing a module of that name and reading its
+    ``crop2mlpath``. ``package_name`` is kept only for documents written
+    before ``package`` existed and is to be dropped in a later Crop2ML
+    version, leaving ``package`` as the only spelling.
+    """
+    if declared:
+        return declared
+    identifier = identifier or ""
+    return identifier.rsplit(".", 1)[0] if "." in identifier else identifier
+
+
+def model_package_of(model):
+    """``model_package`` for any parsed Crop2ML model object.
+
+    Takes a ModelUnit, a ModelComposition, or a ``<Model>`` reference inside
+    a composition, and answers the one question with the one rule. The three
+    differ only in spelling, so the differences are absorbed here rather
+    than in three functions a caller could pick wrongly:
+
+    - the identifier is ``modelid`` on a unit and on a reference, and ``id``
+      on a composition root;
+    - the declared package is ``package``, or its former spelling
+      ``package_name``, which only a reference carries and which is to be
+      dropped in a later Crop2ML version.
+    """
+    declared = getattr(model, "package", None) \
+        or getattr(model, "package_name", None)
+    identifier = getattr(model, "modelid", None) or getattr(model, "id", "")
+    return model_package(identifier, declared)
+
+
 class ModelDefinition:
     """
     """

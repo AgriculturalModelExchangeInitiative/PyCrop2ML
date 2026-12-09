@@ -92,7 +92,15 @@ class PackageManager:
 class Topology:
     pkgs = {}
 
-    def __init__(self, name, pkg=None):
+    def __init__(self, name, pkg=None, composition_file=None):
+        """Topology of one composition of the package *name*.
+
+        *composition_file* selects it. A package may hold several
+        compositions over the same model units, each a different wiring, so
+        the caller says which one. Left out, the first in sorted order is
+        taken, which is what ``composite_files[0]`` gave before and keeps a
+        single-composition package behaving as it did.
+        """
         self.name = name
         if pkg:
             self.pkg = pkg
@@ -103,13 +111,22 @@ class Topology:
                 self.pkg = input(f"Give the path of package {self.name}")
         self.data = Path(self.pkg)/"crop2ml"
         self.diff_in, self.diff_out = {}, {}
-        composite_file = None
-        composite_files = list(self.data.glob("composition*.xml"))
-        if composite_files:
-            composite_file = composite_files[0]
+        composite_files = sorted(self.data.glob("composition*.xml"))
+        if composition_file is not None:
+            composite_file = Path(composition_file)
+        else:
+            composite_file = composite_files[0] if composite_files else None
+        if composite_file is not None:
             self.mu = model_parser(self.pkg)
             self.model, = composition.model_parser(composite_file)
-            self.pkgs[self.name] = [self.pkg, self.model]
+            # pkgs is a class attribute, shared by every instance. Keying
+            # the package's default entry on the first composition only, and
+            # never overwriting it, is what keeps a second composition of the
+            # same package from replacing the first in that shared state --
+            # a substitution nothing would have reported. Which composition
+            # this instance holds is answered by retrieve below, from the
+            # instance itself rather than from the cache.
+            self.pkgs.setdefault((self.name, None), [self.pkg, self.model])
             self.model.inputs = self.meta_inp(self.name)
             self.model.outputs = self.meta_out(self.name)
             self.model.ext = self.meta_ext(self.name)
@@ -156,33 +173,32 @@ class Topology:
         return module
 
     def createGraph(self):
-        d = defaultdict(list)
-        res = [] 
+        """The call graph of the composition, built from its internal links.
+
+        Every unit is a node, whether or not a link touches it. A unit that
+        reads only composition inputs and writes only composition outputs still
+        runs, and leaving it out of the graph hid it from the image; it belongs
+        there as an isolated node, which is exactly what it is.
+
+        An edge runs from the unit that produces a variable to the unit that
+        consumes it, weighted by how many variables the two share. Source and
+        target equal gives a self-edge, and that is now the only way a loop
+        appears: a unit that reads back one of its own outputs. A composition
+        with no internal links used to be drawn as one self-loop per unit,
+        which said the opposite of what was true.
+        """
         G = nx.DiGraph(name=self.model.name)
-        if not self.model.internallink:
-            for mod in self.model.model:
-                d[mod.name].append(mod.name)
-            return nx.DiGraph(d, name=self.model.name)
-        for mod in self.model.model:
-            t = []
-            v = []
-            for inter in self.model.internallink:    
-                source = inter["source"].split(".")[0]
-                target = inter["target"].split(".")[0]
-                if mod.name == source:
-                    #d[mod.name].append(target)
-                    t.append(target)
-                    v.append(1)
-            if t:
-                z = pd.DataFrame({"target": t, "value": v})
-                t_ = z["target"].unique()
-                for j in t_:
-                    res.append((mod.name, j, z.loc[z["target"] == j, "value"].sum()))
-        #print(res)
-        #return nx.DiGraph(d, name = self.model.name)
-        G.add_weighted_edges_from(res)
+        G.add_nodes_from(mod.name for mod in self.model.model)
+        weights = defaultdict(int)
+        for inter in self.model.internallink:
+            source = inter["source"].split(".")[0]
+            target = inter["target"].split(".")[0]
+            weights[(source, target)] += 1
+        G.add_weighted_edges_from(
+            (source, target, weight)
+            for (source, target), weight in weights.items())
         return G
-    
+
     def create_edgeInOut(self):
         edge_inout = defaultdict(list)
         for inter in self.model.internallink:
@@ -196,9 +212,18 @@ class Topology:
     def topologicalSort(self):
         """Order the model units so that every unit follows the units it reads from.
 
-        The declaration order of the units is kept whenever the internal links
-        allow it, and units without links are always included. A cycle keeps
-        the remaining units in declaration order.
+        The internal links decide the order; the order in which the composition
+        happens to list its units does not. Reordering to follow the links is
+        therefore the normal outcome and is not reported.
+
+        The links under-determine the order whenever two units are independent,
+        as four of the eight units of a Penman composition are: each feeds the
+        final unit and none feeds another, so any order among them is correct.
+        Declaration order breaks those ties, which only makes the result stable
+        from one run to the next. Units no link touches are always included.
+
+        A cycle is the one case worth a warning, since no order satisfies it;
+        the units left over are then emitted in declaration order.
         """
         names = [mod.name for mod in self.model.model]
         requires = {name: set() for name in names}
@@ -222,23 +247,22 @@ class Topology:
             done.add(ready)
             remaining.remove(ready)
 
-        if ordered != names:
-            warnings.warn(
-                f"Units of {self.model.name} reordered from {names} to {ordered} "
-                "to follow the internal links"
-            )
         self.model.ord = ordered
         return ordered
 
     def info_minout(self):
         inout = {}
         for m in self.model.model:
-            if m.file.split(".")[0] == "unit" and m.package_name is None:
+            # m.package is the declared provenance, @package or its former
+            # spelling @package_name; neither given means a model of this
+            # package. The two are treated alike, and @package_name is to be
+            # dropped in a later Crop2ML version.
+            if m.file.split(".")[0] == "unit" and m.package is None:
                 for mo in self.mu:
                     if mo.name == m.name:
                         inout[mo.name] = (mo.inputs, mo.outputs)
             else:
-                pkgname = m.package_name
+                pkgname = m.package
                 inout[m.name] = (self.meta_inp(pkgname), self.meta_out(pkgname))
         return inout
  
@@ -247,7 +271,7 @@ class Topology:
         inout = {}
         i = 0
         for m in self.model.model:        
-            if m.file.split(".")[0] == "unit" and m.package_name is None:
+            if m.file.split(".")[0] == "unit" and m.package is None:
                 for mo in self.mu:
                     if mo.name == m.name:
                         inp = [m.name for m in mo.inputs]
@@ -264,7 +288,7 @@ class Topology:
                         self.model.model[i].algorithms = mo.algorithms
 
             else:
-                pkgname = m.package_name
+                pkgname = m.package
                 inp = [p.name for p in self.meta_inp(pkgname)]
                 out = [p.name for p in self.meta_out(pkgname)]
                 inout[m.name] = (inp, out)
@@ -320,8 +344,17 @@ class Topology:
         df['Weight'] = df['Weight'].map(lambda x: x['weight'] if 'weight' in x else 0)    
         #a.write_png(img)
         dot_string = nx.nx_pydot.to_pydot(G).to_string()
-        Source(dot_string).render(str(img), format="png", cleanup=True)
-        df.to_csv(os.path.join(os.path.dirname(dir_images), 'graphe.csv'), index=False)
+        # outfile, not filename: render()'s first positional argument names the
+        # intermediate DOT source, and the rendered file is then called
+        # "<filename>.<format>". Passing a name that already ended in ".png"
+        # therefore produced "<name>.png.png", with cleanup=True removing the
+        # source and leaving only the doubly suffixed image. outfile names the
+        # rendered file directly and infers the format from its extension.
+        Source(dot_string).render(outfile=str(img), cleanup=True)
+        # Named after the composition: a package may hold several, and a fixed
+        # "graphe.csv" let the last one overwrite the others.
+        df.to_csv(os.path.join(os.path.dirname(dir_images),
+                               f'graphe_{self.model.name}.csv'), index=False)
     
     def writeSVG(self):
         a = to_pydot(self.createGraph())
@@ -345,8 +378,8 @@ class Topology:
         for mod in self.model.model:
             #n = self.name.replace("-", "_")
             sig = signature(mod)
-            if mod.package_name:
-                n = mod.package_name.replace("-", "_")
+            if mod.package:
+                n = mod.package.replace("-", "_")
                 code += f'from {n}.{sig} import model_{sig}'
             else:
                 n = self.name.replace("-", "_")
@@ -523,14 +556,22 @@ class Topology:
         return tab       
 
     def retrieve(self, pkgname):
-        if pkgname in self.pkgs:
-            pkg = self.pkgs[pkgname][0]
-            mc = self.pkgs[pkgname][1]
+        # This package is answered from this instance, so that a Topology
+        # built on the second composition is not served the first one from
+        # the shared cache. __init__ asks for exactly this, at meta_inp.
+        if pkgname == self.name and getattr(self, "model", None) is not None:
+            return self.pkg, self.model
+        # A referenced package is loaded with its own first composition, so
+        # None stands for "that package's default" in the cache key.
+        key = (pkgname, None)
+        if key in self.pkgs:
+            pkg = self.pkgs[key][0]
+            mc = self.pkgs[key][1]
         else:     
             model = Topology(name=pkgname)
             pkg = model.pkg
             mc = model.model
-            self.pkgs[pkgname] = [pkg, mc]
+            self.pkgs[key] = [pkg, mc]
         return pkg, mc
 
     def meta_inp(self, pkgname):
@@ -628,7 +669,7 @@ class Topology:
         test = False
         for mod in mc.model:
             if mod.name == m:
-                if mod.file.split(".")[0] == "composition" or mod.package_name:
+                if mod.file.split(".")[0] == "composition" or mod.package:
                     test = True
                     break
         return test
@@ -638,7 +679,7 @@ class Topology:
         pkg_name = None
         for mod in mc.model:
             if mod.name == m:
-                pkg_name = mod.package_name
+                pkg_name = mod.package
         return pkg_name
 
     """
@@ -758,9 +799,9 @@ class Topology:
                 
     def translate_all(self, model):
         for mod in model.model:
-            if mod.package_name is not None:
-                T = Topology(mod.package_name)
-                model = self.retrieve(mod.package_name)[1]
+            if mod.package is not None:
+                T = Topology(mod.package)
+                model = self.retrieve(mod.package)[1]
                 self.translate_all(model)
                 
     def translate(self):

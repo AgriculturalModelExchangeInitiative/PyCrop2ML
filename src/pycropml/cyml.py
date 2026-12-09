@@ -36,19 +36,21 @@ def transpile_package(package, language):
     return TargetPipeline(package, language).run()
 
 
-def transpile_component(component, package, language):
+def transpile_component(component, package, language, **options):
     """
     Transform a framework model component to Crop2ML/CyML
 
     Args:
         component (path): a Crop2ML folder containing a repository of a framework model component
         language (str): a language or framework
+        **options: package-metadata options, such as ``encoders`` and
+            ``license_name``, forwarded to the adapters that accept them.
 
     Returns:
-        package: Crop2ML package containing xml files and 
+        package: Crop2ML package containing xml files and
     """
 
     source = get_source(language)
-    source.convert(component, package)
+    source.convert(component, package, **options)
 
     return 0

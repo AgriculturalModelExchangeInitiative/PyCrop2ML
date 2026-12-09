@@ -15,6 +15,8 @@ from pathlib import Path
 
 from pycropml.cyml import transpile_file, transpile_package, transpile_component
 
+from pycropml import error as pycropml_error
+from pycropml import packagemetadata
 from pycropml.transpiler.logger import configure_logging, get_logger
 from pycropml.transpiler.source_registry import SOURCES
 from pycropml.transpiler.target_registry import available_targets
@@ -63,6 +65,23 @@ Available sources: {sources}
                       help="source or target name; may be repeated")
     parser.add_option("--log-level", dest="log_level", default="WARNING",
                       help="Logging level: DEBUG, INFO, WARNING, ERROR, CRITICAL (default: WARNING)")
+    licenses = ", ".join(packagemetadata.available_licenses()) or "none shipped"
+    parser.add_option("--encoders", dest="encoders", action="append",
+                      metavar="'NAME|INSTITUTION|EMAIL'",
+                      help="person who encoded the package, for the <Encoders> "
+                           "element of metadata.xml; may be repeated. QUOTE the "
+                           "whole value, since the shell reads an unquoted | as "
+                           "a pipe: --encoders 'A. Author|Institute|a@b.org'. "
+                           "Read from "
+                           f"{packagemetadata.DEFAULT_ENCODERS_FILE} when omitted")
+    parser.add_option("--encoders-file", dest="encoders_file", metavar="FILE",
+                      help="file holding one NAME|INSTITUTION|EMAIL per line, "
+                           "used instead of --encoders")
+    parser.add_option("--license", dest="license_name",
+                      default=packagemetadata.DEFAULT_LICENSE, metavar="NAME",
+                      help="licence of a package created with --component "
+                           f"(default: {packagemetadata.DEFAULT_LICENSE}; "
+                           f"texts shipped: {licenses})")
 
     (opts, args) = parser.parse_args()
     configure_logging(opts.log_level)
@@ -114,9 +133,30 @@ Available sources: {sources}
         parser.error(f"No {kind} has been specified")
 
     if opts.component is not None:
+        if opts.encoders and opts.encoders_file:
+            parser.error("use only one of --encoders and --encoders-file")
+        try:
+            if opts.encoders:
+                encoders = packagemetadata.parse_encoders(opts.encoders)
+            else:
+                encoders = packagemetadata.read_encoders_file(opts.encoders_file)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        if not encoders:
+            cli_logger.warning(
+                'No encoder given, so <Encoders> will be left empty in '
+                'metadata.xml. Use --encoders "Name|Institution|Email" or '
+                'write %s', packagemetadata.DEFAULT_ENCODERS_FILE)
         for language in langs:
             cli_logger.info('Converting %s source component %s', language, sourcef)
-            transpile_component(sourcef, newpackage, language)
+            try:
+                transpile_component(sourcef, newpackage, language,
+                                    encoders=encoders,
+                                    license_name=opts.license_name)
+            except pycropml_error.Error as reason:
+                # What the source says is wrong is the author's to fix, so it
+                # is reported as the other input errors are, not as a traceback.
+                parser.error(str(reason))
     elif sourcef.is_file():
         # translate from cyml code
         if sourcef.suffix.lower() != ".pyx":
