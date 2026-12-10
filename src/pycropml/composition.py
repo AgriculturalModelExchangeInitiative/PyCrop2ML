@@ -70,10 +70,18 @@ class Description:
 
 
 class Models(ModelComposition, ModelUnit):           
-    def __init__(self, name, modelid, file, package_name=None):  
+    def __init__(self, name, modelid, file, package_name=None, package=None):  
         self.name=name
         self.modelid=modelid
         self.file=file
+        #: The package the referenced model is resolved from: the document's
+        #: ``package``, or its former spelling ``package_name``, the two
+        #: being read alike. None means a model of the enclosing package.
+        #: This is what ``topology`` branches on.
+        self.package = package
+        #: The ``package_name`` attribute as written, kept so that a document
+        #: can still be round-tripped. To be dropped together with the
+        #: attribute in a later Crop2ML version.
         self.package_name = package_name
         self.inputs = None
         self.outputs = None
@@ -199,8 +207,12 @@ class ModelParser(Parser):
         if "package_name" in elt.attrib:
             package_name=elt.attrib["package_name"]
         else: package_name=None
-        
-        mod = Models(name, modelid, file, package_name)
+        # package is the current spelling of the provenance; package_name is
+        # read as its former spelling when package is absent, which is what
+        # keeps a document written before package existed meaning the same.
+        package = elt.attrib.get("package") or package_name
+
+        mod = Models(name, modelid, file, package_name, package)
         
         self._modelcompo.model.append(mod)
     

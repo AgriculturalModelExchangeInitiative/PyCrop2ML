@@ -27,7 +27,14 @@ class Pl2Crop2ml:
         md = self.md
 
         # ModelUnit name id version timestep
-        xml = ns.ModelUnit(modelid=self.pkgname + "." + str(md.name), name=str(md.name), timestep=md.timestep, version=md.version)
+        # package states the namespace on its own. modelid carries it too,
+        # concatenated, but splitting modelid back is ambiguous as soon as
+        # the namespace has more than one segment: "STICS.ET.Penman.X" may
+        # come from "STICS.ET" or from "STICS.ET.Penman", and nothing in the
+        # identifier says which. Written on the root only; a <Model>
+        # reference inside a composition that declares it is resolved from
+        # another package, which a local model is not.
+        xml = ns.ModelUnit(modelid=self.pkgname + "." + str(md.name), name=str(md.name), timestep=md.timestep, version=md.version, package=self.pkgname)
         doc = md.description
         desc = ns.Description(
             ns.Title(doc.Title),
@@ -130,7 +137,7 @@ class Pl2Crop2ml:
         md = self.md
         name = md.name.replace("Component", "") if md.name.endswith("Component") else md.name
         # ModelComposition name id version timestep
-        xml = ns.ModelComposition(name=name, id=self.pkgname + "." + name, version=md.version, timestep=md.timestep)
+        xml = ns.ModelComposition(name=name, id=self.pkgname + "." + name, version=md.version, timestep=md.timestep, package=self.pkgname)
 
         # Extract the description of the wf
         # TODO: Do it in a generic way

@@ -44,7 +44,9 @@ def test_component_mode_dispatches_a_source(monkeypatch, tmp_path):
     output = tmp_path / "output"
     monkeypatch.setattr(
         cli, "transpile_component",
-        lambda source, package, language: calls.append(
+        # **options absorbs the package-metadata keywords the CLI now
+        # forwards (encoders, license_name); this test is about dispatch.
+        lambda source, package, language, **options: calls.append(
             (source, package, language)
         ),
     )

@@ -2,11 +2,12 @@
 
 from pathlib import Path
 
-from pycropml import nameconvention, render_cyml
+from pycropml import nameconvention, packagemetadata, render_cyml
 from pycropml.code2nbk import Model2Nb
 from pycropml.pparse import model_parser
 from pycropml.topology import Topology
 from pycropml.transpiler.generation_context import GenerationContext
+from pycropml.transpiler.logger import get_logger
 from pycropml.transpiler.main import Main
 from pycropml.transpiler.target_registry import get_target
 
@@ -39,7 +40,29 @@ class TargetPipeline:
         package_renderer.generate_package()
         package_renderer.write_tests()
 
-        topology = Topology(context.package_name, context.package)
+        # One pass per composition. A package may hold several over the same
+        # model units, each a different wiring, and each has to produce its
+        # own component; taking only the first dropped the others in silence.
+        compositions = sorted(
+            (self.package / "crop2ml").glob("composition*.xml")
+        )
+        if not compositions:
+            raise ValueError(
+                f"{self.package} holds no composition*.xml, so there is no "
+                "component to generate"
+            )
+        for composition_file in compositions:
+            self._generate_component(context, composition_file)
+
+        self._record_transformations()
+        return 0
+
+    def _generate_component(self, context, composition_file):
+        """Generate the component of one composition of the package."""
+        topology = Topology(
+            context.package_name, context.package,
+            composition_file=composition_file,
+        )
         context.composition = topology.model
         context.component_name = nameconvention.component_name(
             topology.model.name, self.target.extension
@@ -50,7 +73,29 @@ class TargetPipeline:
         self._generate_model_units(context)
         self._generate_composition(context, topology)
         self.target.generate_simulation(context)
-        return 0
+
+    def _record_transformations(self):
+        """Declare this generation in the package's metadata.xml, if any.
+
+        The package keeps no metadata when it has none: a half-guessed file is
+        worse than an absent one. Which section a target belongs to is read
+        from its TargetPlatform descriptor, so this stays language independent.
+        """
+        # src/pyx is written by Model2Package on every run, whatever the target.
+        packagemetadata.record_transformation(self.package, "pyx", "Languages")
+        if self.target.metadata_section:
+            packagemetadata.record_transformation(
+                self.package, self.target_name, self.target.metadata_section)
+        else:
+            # Reachable only for an external target: every built-in one that
+            # gets this far declares a section, and "check" never does, since
+            # it has no extension and __init__ rejects it before this point.
+            # An external target written before this field existed therefore
+            # transforms the package without the package saying so, which is
+            # what this line makes visible. ecrops was exactly that case.
+            get_logger("metadata").info(
+                "Target %r declares no metadata_section, so it is not recorded "
+                "in metadata.xml", self.target_name)
 
     def _prepare_context(self, models):
         output = self.package / "src"

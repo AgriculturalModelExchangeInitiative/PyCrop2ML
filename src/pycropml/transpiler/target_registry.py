@@ -14,47 +14,54 @@ TARGETS = {
         "r",
         "pycropml.transpiler.generators.rGenerator",
         "RGenerator", "RCompo", "r", generate_notebooks=True,
+        metadata_section="Languages",
     ),
     "cs": TargetPlatform(
         "cs",
         "pycropml.transpiler.generators.csharpGenerator",
         "CsharpGenerator", "CsharpCompo", "cs", generate_notebooks=True,
         domain_class_factory="to_struct_cs", wrapper_factory="to_wrapper_cs",
+        metadata_section="Languages",
     ),
     "cpp": TargetPlatform(
         "cpp",
         "pycropml.transpiler.generators.cppGenerator",
         "CppGenerator", "CppCompo", "cpp", generate_notebooks=True,
         domain_class_factory="to_struct_cpp",
+        metadata_section="Languages",
     ),
     "cpp2": TargetPlatform(
         "cpp2",
         "pycropml.transpiler.generators.cpp2Generator",
         "Cpp2Generator", "Cpp2Compo", "cpp",
         domain_class_factory="to_struct_cpp2",
+        metadata_section="Languages",
     ),
     "py": TargetPlatform(
         "py",
         "pycropml.transpiler.generators.pythonGenerator",
         "PythonGenerator", "PythonCompo", "py",
         simulation_class="PythonSimulation", generate_notebooks=True,
+        metadata_section="Languages",
     ),
     "f90": TargetPlatform(
         "f90",
         "pycropml.transpiler.generators.fortranGenerator",
         "FortranGenerator", "FortranCompo", "f90", generate_notebooks=True,
-        format_fortran=True,
+        format_fortran=True, metadata_section="Languages",
     ),
     "java": TargetPlatform(
         "java",
         "pycropml.transpiler.generators.javaGenerator",
         "JavaGenerator", "JavaCompo", "java", generate_notebooks=True,
         domain_class_factory="to_struct_java",
+        metadata_section="Languages",
     ),
     "simplace": TargetPlatform(
         "simplace",
         "pycropml.transpiler.generators.simplaceGenerator",
         "SimplaceGenerator", "SimplaceCompo", "java",
+        metadata_section="Platforms",
     ),
     "sirius": TargetPlatform(
         "sirius",
@@ -62,11 +69,13 @@ TARGETS = {
         "SiriusGenerator", "SiriusCompo", "cs",
         domain_class_factory="to_struct_sirius",
         wrapper_factory="to_wrapper_sirius",
+        metadata_section="Platforms",
     ),
     "openalea": TargetPlatform(
         "openalea",
         "pycropml.transpiler.generators.openaleaGenerator",
         "OpenaleaGenerator", "OpenaleaCompo", "py",
+        metadata_section="Platforms",
     ),
     "check": TargetPlatform(
         "check",
@@ -79,21 +88,25 @@ TARGETS = {
         "ApsimGenerator", "ApsimCompo", "cs",
         domain_class_factory="to_struct_apsim",
         wrapper_factory="to_wrapper_apsim",
+        metadata_section="Platforms",
     ),
     "record": TargetPlatform(
         "record",
         "pycropml.transpiler.generators.recordGenerator",
         "RecordGenerator", "RecordCompo", "cpp",
+        metadata_section="Platforms",
     ),
     "dssat": TargetPlatform(
         "dssat",
         "pycropml.transpiler.generators.dssatGenerator",
         "DssatGenerator", "DssatCompo", "f90", format_fortran=True,
+        metadata_section="Platforms",
     ),
     "stics": TargetPlatform(
         "stics",
         "pycropml.transpiler.generators.sticsGenerator",
         "SticsGenerator", "SticsCompo", "f90", format_fortran=True,
+        metadata_section="Platforms",
     ),
     "bioma": TargetPlatform(
         "bioma",
@@ -101,6 +114,7 @@ TARGETS = {
         "BiomaGenerator", "BiomaCompo", "cs",
         domain_class_factory="to_struct_bioma",
         wrapper_factory="to_wrapper_bioma",
+        metadata_section="Platforms",
     ),
 }
 

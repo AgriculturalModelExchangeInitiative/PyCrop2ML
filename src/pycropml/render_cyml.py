@@ -42,7 +42,12 @@ class Model2Package:
         else:
             self.pkg_name = pkg_name
         self.cwd = Path(self.dir).resolve()
-        self.rep = self.cwd.parent.parent
+        # The package root, the parent of the "src" directory this is given.
+        # It used to be written os.path.abspath(os.path.dirname(self.cwd)),
+        # which is one level up; the rewrite that dropped path.py turned it
+        # into .parent.parent, two levels up, so the unit tests landed beside
+        # the package instead of inside it.
+        self.rep = self.cwd.parent
 
     def run(self):
         """TODO."""
@@ -334,14 +339,16 @@ class Model2Package:
         """
         TODO: Manage several models rather than just one.
         """
-        self.rep = Path(self.rep) / 'test' / 'pyx'
-        self.rep.mkdir(parents=True, exist_ok=True)
+        # A local, so that calling write_tests twice does not nest
+        # test/pyx inside the previous test/pyx.
+        rep = Path(self.rep) / 'test' / 'pyx'
+        rep.mkdir(parents=True, exist_ok=True)
 
         files = []
         count = 0
         for model in self.models:
             codetest = self.generate_test(model)
-            filename = self.rep / f"test_{signature(model).capitalize()}.pyx"
+            filename = rep / f"test_{signature(model).capitalize()}.pyx"
             codetest = f"""\
 #'Test generation'
 
